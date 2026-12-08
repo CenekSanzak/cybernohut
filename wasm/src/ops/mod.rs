@@ -269,4 +269,94 @@ mod tests {
         assert_eq!(meta.inputs[0].ty, ValueType::Text);
         assert_eq!(meta.outputs[0].ty, ValueType::Bytes);
     }
+
+    /// A panic inside the engine takes the whole WebAssembly instance down, so no
+    /// operation may panic, whatever it is fed. Errors are fine; that is what they
+    /// are for.
+    #[test]
+    fn no_operation_panics_on_awkward_input() {
+        let mut noise = Vec::new();
+        let mut state = 0x2545_f491u32;
+        for _ in 0..3000 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            noise.push(state as u8);
+        }
+        let mut cut_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x10\x00\x00\x00\x10\x08\x06\x00\x00\x00".to_vec();
+        cut_png.extend(&noise[..40]);
+        let bytes: Vec<Vec<u8>> = vec![
+            vec![],
+            vec![0],
+            vec![0xff; 17],
+            b"plain ASCII text with a few words in it".to_vec(),
+            noise.clone(),
+            cut_png,
+            b"\xff\xd8\xff\xe0\xff\xff".to_vec(),
+            b"BM\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff".to_vec(),
+            b"\x1f\x8b\x08\x00garbage after a gzip header".to_vec(),
+            b"-----BEGIN PUBLIC KEY-----\nMAA=\n-----END PUBLIC KEY-----".to_vec(),
+        ];
+        let texts = [
+            "",
+            " ",
+            "\n\n",
+            "a",
+            "0",
+            "-1",
+            "99999999999999999999999999999999999999",
+            "ünïcödé 🌰 şğı İ ß",
+            "\\u12 \\x &#; &#x110000; %zz %",
+            "... --- ... / .-.-",
+            "eyJ.eyJ.sig",
+            "{\"a\": [1, 2, {\"b\": null}]}",
+            "2024-02-30T25:61:61+99:99",
+            "00000000: 5468 zz",
+            "1NS17iag9jJgTHD1VXjvLCEnZuQ3rJDE9L",
+            "The quick brown fox, twice: the quick brown fox.",
+        ];
+        let mut values: Vec<Value> = bytes.into_iter().map(Value::Bytes).collect();
+        values.extend(texts.iter().map(|text| Value::Text((*text).into())));
+        values.push(Value::Text("line one\nline two\n".repeat(200)));
+        values.push(Value::Number(f64::NAN));
+        values.push(Value::Number(-0.5));
+        values.push(Value::TextList(vec![]));
+        values.push(Value::TextList(vec!["a".into(), String::new(), "ü".into()]));
+        values.push(Value::NumberList(vec![1.0, f64::INFINITY]));
+
+        for entry in registry() {
+            let meta = (entry.meta)();
+            for value in &values {
+                // The same value on every input port, as given and as the port wants it.
+                let inputs: Vec<&Value> = meta.inputs.iter().map(|_| value).collect();
+                let _ = (entry.run)(&meta.default_config, &inputs);
+                let _ = (entry.detect)(value);
+                let _ = (entry.take_over)(&meta.default_config, value.clone());
+            }
+            // Settings a person could type into the form.
+            for odd in ["", " ", "0", "-1", "zz", "ü", "99999999999999999999", "rgba", "(", "\\"] {
+                let mut config = meta.default_config.clone();
+                for param in &meta.params {
+                    config[&param.key] = match &param.kind {
+                        crate::core::ParamKind::Text => odd.into(),
+                        crate::core::ParamKind::Int { .. } => {
+                            odd.parse::<i64>().map_or(i32::MIN.into(), |n| n.clamp(-9, 9).into())
+                        }
+                        crate::core::ParamKind::Bool => (!odd.is_empty()).into(),
+                        crate::core::ParamKind::Choice { options } => {
+                            options[odd.len() % options.len()].clone().into()
+                        }
+                    };
+                }
+                for value in values.iter().take(18) {
+                    let inputs: Vec<&Value> = meta.inputs.iter().map(|_| value).collect();
+                    let _ = (entry.run)(&config, &inputs);
+                }
+            }
+        }
+        // Auto mode runs detection and trial steps on whatever it is given.
+        for value in &values {
+            let _ = crate::auto::suggest(value);
+        }
+    }
 }

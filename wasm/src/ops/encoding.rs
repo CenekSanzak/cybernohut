@@ -43,6 +43,57 @@ fn decode_chunked(encoding: &Encoding, block: usize, input: &[u8]) -> Result<Vec
     Ok(output)
 }
 
+/// The Base85 alphabet of RFC 1924, chosen so encoded data needs no escaping in source
+/// code or JSON.
+const BASE85: &[u8; 85] =
+    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~";
+
+/// Four bytes become five symbols; a final group of n bytes becomes n + 1.
+fn base85_encode(input: &[u8]) -> String {
+    let mut output = Vec::with_capacity(input.len().div_ceil(4) * 5);
+    for chunk in input.chunks(4) {
+        let mut group = [0u8; 4];
+        group[..chunk.len()].copy_from_slice(chunk);
+        let mut value = u32::from_be_bytes(group);
+        let mut symbols = [0u8; 5];
+        for symbol in symbols.iter_mut().rev() {
+            *symbol = BASE85[(value % 85) as usize];
+            value /= 85;
+        }
+        output.extend_from_slice(&symbols[..chunk.len() + 1]);
+    }
+    String::from_utf8(output).expect("the alphabet is ASCII")
+}
+
+fn base85_decode(input: &[u8]) -> Result<Vec<u8>, OpError> {
+    let mut output = Vec::with_capacity(input.len() / 5 * 4 + 3);
+    for chunk in input.chunks(5) {
+        if chunk.len() == 1 {
+            return Err(OpError::invalid_input("Not valid Base85: one symbol is left over at the end"));
+        }
+        // A short final group is filled up with the highest symbol, so the bytes it
+        // does carry come out exact.
+        let mut value = 0u64;
+        for index in 0..5 {
+            let digit = match chunk.get(index) {
+                Some(symbol) => BASE85.iter().position(|known| known == symbol).ok_or_else(|| {
+                    OpError::invalid_input(format!(
+                        "Not valid Base85: \"{}\" is not in the alphabet",
+                        char::from(*symbol)
+                    ))
+                })?,
+                None => 84,
+            };
+            value = value * 85 + digit as u64;
+        }
+        let value = u32::try_from(value).map_err(|_| {
+            OpError::invalid_input("Not valid Base85: a group of five symbols is out of range")
+        })?;
+        output.extend_from_slice(&value.to_be_bytes()[..chunk.len() - 1]);
+    }
+    Ok(output)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(default)]
 pub struct HexEncodeConfig {
@@ -185,7 +236,7 @@ impl Op for Base85Encode {
     type Out = String;
 
     fn run(_: &NoConfig, input: &[u8]) -> Result<String, OpError> {
-        Ok(base85::encode(input))
+        Ok(base85_encode(input))
     }
 }
 
@@ -203,8 +254,7 @@ impl Op for Base85Decode {
     type Out = Vec<u8>;
 
     fn run(_: &NoConfig, input: &str) -> Result<Vec<u8>, OpError> {
-        base85::decode(&compact(input))
-            .ok_or_else(|| OpError::invalid_input("Not valid Base85"))
+        base85_decode(compact(input).as_bytes())
     }
 }
 
@@ -269,6 +319,23 @@ mod tests {
         assert_eq!(Base16Encode::run(&colons, &[0xde, 0xad]).unwrap(), "DE:AD");
         for written in ["de ad be", "DE:AD:BE", "de-ad-be", "de,ad,be"] {
             assert_eq!(Base16Decode::run(&NoConfig {}, written).unwrap(), [0xde, 0xad, 0xbe]);
+        }
+    }
+
+    #[test]
+    fn base85_matches_the_rfc_1924_alphabet_and_rejects_bad_input() {
+        // `python3 -c "import base64; print(base64.b85encode(b'Hello, World!!!!'))"`
+        assert_eq!(base85_encode(b"Hello, World!!!!"), "NM&qnZ!92JZ*pv8At50l");
+        assert_eq!(base85_encode(b""), "");
+        for length in 0..=9 {
+            let data: Vec<u8> = (0..length).map(|i| (i * 67 + 200) as u8).collect();
+            let encoded = base85_encode(&data);
+            assert_eq!(encoded.len(), length as usize / 4 * 5 + [0, 2, 3, 4][length as usize % 4]);
+            assert_eq!(base85_decode(encoded.as_bytes()).unwrap(), data);
+        }
+        // Outside the alphabet, a lone trailing symbol, and a group above 2^32.
+        for bad in ["ab\"cd", "abcdef", "~~~~~"] {
+            assert_eq!(base85_decode(bad.as_bytes()).unwrap_err().code, ErrorCode::InvalidInput);
         }
     }
 }

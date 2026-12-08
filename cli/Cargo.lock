@@ -60,12 +60,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "base85"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88b68cde48c539cf9db81c5598e215dc32d0401a167f899cf26e35f61815eb9e"
-
-[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -153,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "cybernohut-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "wasm",
@@ -644,12 +638,11 @@ checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
 
 [[package]]
 name = "wasm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes",
  "aes-gcm",
  "base64-simd",
- "base85",
  "cbc",
  "crc32fast",
  "ctr",

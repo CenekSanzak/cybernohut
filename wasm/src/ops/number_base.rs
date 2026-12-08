@@ -18,7 +18,7 @@ fn decode(input: &str, radix: u32, name: &str) -> Result<Vec<u8>, OpError> {
         };
         for group in groups {
             let value = u8::from_str_radix(group, radix).map_err(|_| {
-                OpError::invalid_input(format!("\"{group}\" is not a {name} number from 0 to 255"))
+                OpError::invalid_input(format!("\"{group}\" is not a number from 0 to 255 in {name}"))
             })?;
             output.push(value);
         }

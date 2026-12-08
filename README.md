@@ -165,6 +165,9 @@ cybernohut run steps.json -i other.txt
 
 ## Getting Started
 
+The web app needs a browser with WebAssembly SIMD: Chrome and Edge 91, Firefox 89 or
+Safari 16.4, or anything newer.
+
 ### Prerequisites
 
 - Node.js (v20 or higher recommended)

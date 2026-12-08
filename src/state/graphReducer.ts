@@ -6,7 +6,7 @@ import {
   type NodeChange,
   type XYPosition,
 } from "@xyflow/react";
-import { canConnect, type OpId } from "@/engine/wasm";
+import { canConnect, getMeta, type OpId } from "@/engine/wasm";
 import {
   DEFAULT_INPUT_ID,
   createEdge,
@@ -156,6 +156,18 @@ function addOp(state: GraphState, opId: OpId): GraphState {
 }
 
 /**
+ * How tall a proposed step's node will be. Nodes are measured only after they are on
+ * the canvas, and a whole chain is placed at once, so this is worked out from what
+ * the node will show: title and result, the note, and a row per setting.
+ */
+function estimatedHeight(step: ChainStep): number {
+  const meta = getMeta(step.opId);
+  const noteLines = Math.ceil(step.note.length / 34);
+  const settingRows = meta.params.length + (meta.supports_per_line ? 1 : 0);
+  return 100 + (noteLines > 0 ? 14 + noteLines * 16 : 0) + (settingRows > 0 ? 18 + settingRows * 22 : 0);
+}
+
+/**
  * Adds a proposed chain under the anchor, each step wired to the one before. The steps
  * become ordinary nodes; the note on each records why it was proposed.
  */
@@ -184,8 +196,7 @@ function addChain(state: GraphState, anchorId: string, steps: ChainStep[]): Grap
       });
     }
     previous = node;
-    // Room for a node with a note and a setting or two; nodes are measured only later.
-    position = { x: position.x, y: position.y + 210 };
+    position = { x: position.x, y: position.y + estimatedHeight(step) + NODE_GAP };
   }
   return next;
 }

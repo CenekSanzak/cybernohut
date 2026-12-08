@@ -1,37 +1,46 @@
 import React, { useRef } from "react";
-import { Download, Upload, Share2, Trash2 } from "lucide-react";
+import { Download, Menu, Play, Redo2, Undo2, Upload, Share2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { GraphState } from "@/state/graphReducer";
-import { generateShareableURL, copyToClipboard } from "@/utils/urlSharing";
+import {
+  deserialize,
+  serialize,
+  toShareUrl,
+  type GraphSnapshot,
+} from "@/graph/persistence";
+import { copyToClipboard } from "@/utils/clipboard";
 import { showNotification } from "@/utils/notifications";
 
 interface GraphControlsProps {
-  state: GraphState;
-  onImport: (file: File) => void;
+  state: GraphSnapshot;
+  onImport: (snapshot: GraphSnapshot) => void;
   onClear: () => void;
+  autoCalculate: boolean;
+  onAutoCalculateChange: (enabled: boolean) => void;
+  /** Runs the graph once; used when auto-calculate is off. */
+  onRun: () => void;
+  /** Opens the operations drawer; the button only shows on narrow screens. */
+  onShowOperations: () => void;
+  /** Absent when there is nothing to undo or redo. */
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export const GraphControls: React.FC<GraphControlsProps> = ({
   state,
   onImport,
   onClear,
+  autoCalculate,
+  onAutoCalculateChange,
+  onRun,
+  onShowOperations,
+  onUndo,
+  onRedo,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleExport = () => {
     try {
-      const graphData = {
-        version: "1.0",
-        timestamp: new Date().toISOString(),
-        nodes: state.nodes,
-        edges: state.edges,
-        selectedInputId: state.selectedInputId,
-        input: state.input,
-        selectedNodeId: state.selectedNodeId,
-        selectedNodeTitle: state.selectedNodeTitle,
-      };
-
-      const jsonString = JSON.stringify(graphData, null, 2);
+      const jsonString = serialize(state);
       const blob = new Blob([jsonString], { type: "application/json" });
       const url = URL.createObjectURL(blob);
 
@@ -61,20 +70,12 @@ export const GraphControls: React.FC<GraphControlsProps> = ({
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const content = e.target?.result as string;
-        const parsed = JSON.parse(content);
-
-        // Validate structure
-        if (!parsed.nodes || !parsed.edges) {
-          throw new Error("Invalid graph file format");
-        }
-
-        onImport(file);
+    reader.onload = () => {
+      const snapshot = deserialize(String(reader.result));
+      if (snapshot && snapshot.nodes.length > 0) {
+        onImport(snapshot);
         showNotification("Graph imported successfully!", "success");
-      } catch (error) {
-        console.error("Import failed:", error);
+      } else {
         showNotification("Invalid graph file", "error");
       }
     };
@@ -88,7 +89,7 @@ export const GraphControls: React.FC<GraphControlsProps> = ({
 
   const handleShare = async () => {
     try {
-      const shareableURL = generateShareableURL(state);
+      const shareableURL = toShareUrl(state);
       const success = await copyToClipboard(shareableURL);
 
       if (success) {
@@ -107,7 +108,7 @@ export const GraphControls: React.FC<GraphControlsProps> = ({
   const handleClear = () => {
     if (
       window.confirm(
-        "Are you sure you want to clear the current graph? This action cannot be undone."
+        "Clear the current graph?"
       )
     ) {
       onClear();
@@ -116,7 +117,18 @@ export const GraphControls: React.FC<GraphControlsProps> = ({
   };
 
   return (
-    <div className="flex items-center gap-2 p-2 bg-white border-b border-gray-200">
+    <div className="flex flex-wrap items-center gap-2 border-b bg-white p-2">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onShowOperations}
+        className="flex items-center gap-2 md:hidden"
+        aria-controls="operations"
+      >
+        <Menu size={16} />
+        Operations
+      </Button>
+
       <Button
         variant="outline"
         size="sm"
@@ -165,6 +177,50 @@ export const GraphControls: React.FC<GraphControlsProps> = ({
         <Trash2 size={16} />
         Clear
       </Button>
+
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onUndo}
+        disabled={!onUndo}
+        aria-label="Undo"
+        title="Undo (Ctrl+Z)"
+      >
+        <Undo2 size={16} />
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onRedo}
+        disabled={!onRedo}
+        aria-label="Redo"
+        title="Redo (Ctrl+Shift+Z)"
+      >
+        <Redo2 size={16} />
+      </Button>
+
+      <div className="ml-auto flex items-center gap-3">
+        {!autoCalculate && (
+          <Button size="sm" onClick={onRun}>
+            <Play size={16} />
+            Run
+          </Button>
+        )}
+        <label
+          className="flex items-center gap-2 text-sm"
+          title="Re-run the graph whenever it changes. Turn off for very large inputs."
+        >
+          <input
+            type="checkbox"
+            checked={autoCalculate}
+            onChange={(event) => onAutoCalculateChange(event.target.checked)}
+          />
+          Auto-calculate
+        </label>
+        <a href="bench.html" className="text-sm text-muted-foreground underline hover:text-foreground">
+          Benchmark
+        </a>
+      </div>
     </div>
   );
 };

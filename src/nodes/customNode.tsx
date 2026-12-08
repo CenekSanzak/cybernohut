@@ -1,195 +1,66 @@
-import React, { useMemo } from "react";
-import { Handle, Position } from "@xyflow/react";
-import { Operation, OperationTags } from "@/operations/types";
-import { formatDataValueForDisplay } from "@/operations/execution";
+import React, { useContext } from "react";
+import type { NodeProps } from "@xyflow/react";
+import { ReportsContext } from "@/graph/context";
+import { inputPorts, nodeTitle, outputPorts, type GraphNode } from "@/graph/model";
+import { FilePicker } from "./FilePicker";
+import { Ports } from "./Ports";
+import { needsSetup } from "./report";
+import { Result } from "./Result";
+import { Settings } from "./Settings";
+import { typeColor, typeLabel } from "./valueTypes";
 
-interface CustomNodeProps {
-  id: string;
-  data: Operation;
-  selected?: boolean;
+function frame(state: "failed" | "setup" | "selected" | "idle"): string {
+  switch (state) {
+    case "failed":
+      return "border-destructive ring-1 ring-destructive";
+    case "setup":
+      return "border-amber-500 ring-1 ring-amber-500";
+    case "selected":
+      return "border-blue-500 ring-1 ring-blue-500";
+    case "idle":
+      return "border-border";
+  }
 }
 
-const propsAreEqual = (
-  prevProps: CustomNodeProps,
-  nextProps: CustomNodeProps
-) => {
-  return (
-    prevProps.id === nextProps.id &&
-    prevProps.selected === nextProps.selected &&
-    prevProps.data.value === nextProps.data.value &&
-    prevProps.data.outputValues === nextProps.data.outputValues &&
-    prevProps.data.configValues === nextProps.data.configValues
-  );
-};
-
-const CustomNode = ({ id, data, selected }: CustomNodeProps) => {
-  const input_length = data.inputs ? Object.keys(data.inputs).length : 0;
-  const output_length = data.outputs ? Object.keys(data.outputs).length : 0;
-  const inputHandles = useMemo(() => {
-    if (!data.inputs) return null;
-    return Object.entries(data.inputs).map(([key, type], index) => (
-      <Handle
-        key={key}
-        type="target"
-        position={Position.Top}
-        id={key}
-        style={{
-          background: "red",
-          left: `${+(50 / input_length + (100 / input_length) * index)}%`,
-          textAlign: "center",
-        }}
-        aria-label={`Input ${key} of type ${type}`}
-      >
-        <span
-          style={{
-            position: "absolute",
-            transform: "translate(-50%, -110%)",
-            fontSize: "10px",
-            left: `${+(50 / input_length + (100 / input_length) * index)}%`,
-            color: data.inputTypes?.[index] ? "#2563eb" : "#6b7280",
-          }}
-        >
-          {key} ({data.inputTypes?.[index]?.type || type})
-        </span>
-      </Handle>
-    ));
-  }, [data.inputs, input_length, data.inputTypes]);
-
-  const outputHandles = useMemo(() => {
-    if (!data.outputs) return null;
-    return Object.entries(data.outputs).map(([key, type], index) => (
-      <Handle
-        key={key}
-        type="source"
-        position={Position.Bottom}
-        id={key}
-        style={{
-          background: "blue",
-          left: `${+(50 / output_length + (100 / output_length) * index)}%`,
-          textAlign: "center",
-        }}
-        aria-label={`Output ${key} of type ${type}`}
-      >
-        <span
-          style={{
-            position: "absolute",
-            transform: "translate(-50%, 20%)",
-            fontSize: "10px",
-            color: data.outputTypes?.[index] ? "#2563eb" : "#6b7280",
-          }}
-        >
-          {key} ({data.outputTypes?.[index]?.type || type})
-        </span>
-      </Handle>
-    ));
-  }, [data.outputs, output_length, data.outputTypes]);
-
-  const configInputs = useMemo(() => {
-    if (!data.configValues) return null;
-    return (
-      <div className="mt-2 border-t pt-2">
-        {Object.entries(data.configValues).map(([key, value]) => (
-          <div key={key} className="flex items-center text-xs">
-            <label className="mr-2">{key}:</label>
-            {typeof value === "boolean" ? (
-              <input
-                type="checkbox"
-                checked={value}
-                onChange={(e) => {
-                  if (data.onConfigChange) {
-                    data.onConfigChange({
-                      ...data.configValues,
-                      [key]: e.target.checked,
-                    });
-                  }
-                }}
-                aria-label={`${key} configuration`}
-              />
-            ) : typeof value === "number" ? (
-              <input
-                type="number"
-                value={value}
-                onChange={(e) => {
-                  if (data.onConfigChange) {
-                    data.onConfigChange({
-                      ...data.configValues,
-                      [key]: Number(e.target.value),
-                    });
-                  }
-                }}
-                className="w-16 px-1"
-                aria-label={`${key} configuration`}
-              />
-            ) : (
-              <input
-                type="text"
-                value={value}
-                onChange={(e) => {
-                  if (data.onConfigChange) {
-                    data.onConfigChange({
-                      ...data.configValues,
-                      [key]: e.target.value,
-                    });
-                  }
-                }}
-                className="w-24 px-1"
-                aria-label={`${key} configuration`}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-    );
-  }, [data]);
-
-  const nodeClassName = useMemo(
-    () =>
-      `p-4 border rounded shadow-md bg-white items-center cursor-pointer hover:bg-gray-50 ${
-        selected ? "border-blue-500 border-2" : ""
-      } ${data.tags.includes(OperationTags.IO) ? "bg-gray-50" : ""} ${
-        data.error ? "border-red-500 border-2" : ""
-      }`,
-    [selected, data.tags, data.error]
-  );
+const CustomNode = ({ id, data, selected }: NodeProps<GraphNode>) => {
+  const report = useContext(ReportsContext).get(id);
+  const state = needsSetup(report)
+    ? "setup"
+    : report?.status === "error"
+      ? "failed"
+      : selected
+        ? "selected"
+        : "idle";
+  const outputs = outputPorts(data);
 
   return (
-    <div className={nodeClassName} data-value={data.value}>
-      <div>
-        <strong>{data.name}</strong>
-        <div className="text-[10px] text-gray-600 -mt-1">{id}</div>
-        {data.error && (
-          <div className="text-[10px] text-red-600 mt-1" title={data.error}>
-            ⚠️ {data.error}
-          </div>
+    <div
+      className={`w-60 cursor-pointer rounded-md border bg-white p-3 text-xs shadow-sm ${frame(state)}`}
+      title={id}
+    >
+      <Ports ports={inputPorts(data)} side="input" />
+      <div className="flex items-center justify-between gap-2">
+        <strong className="text-sm">{nodeTitle(data)}</strong>
+        {outputs.length === 1 && (
+          <span className="shrink-0 text-[10px]" style={{ color: typeColor[outputs[0].type] }}>
+            {typeLabel[outputs[0].type]}
+          </span>
         )}
       </div>
-      {inputHandles}
-      <div className="mt-2 text-xs">
-        {/* For Input nodes, show the input value instead of output */}
-        {data.id === "input" ? (
-          <div className="text-gray-600">
-            {data.value?.slice(0, 30) || "No input"}
-            {data.value && data.value.length > 30 && "..."}
-          </div>
-        ) : data.outputValues ? (
-          Object.entries(data.outputValues).map(([key, value]) => (
-            <div key={key} className="mb-1">
-              <span className="font-medium">{key}:</span>{" "}
-              <span className="text-gray-600">
-                {formatDataValueForDisplay(value)}
-              </span>
-            </div>
-          ))
-        ) : (
-          data.value?.slice(0, 30) || ""
-        )}
+      <div className="mt-1 font-mono">
+        <Result report={report} />
       </div>
-      {configInputs}
-      {outputHandles}
+      {data.kind === "op" && data.note && (
+        <div className="mt-2 border-l-2 border-gray-300 pl-2 text-[11px] text-muted-foreground">
+          <span className="font-medium">Why: </span>
+          {data.note}
+        </div>
+      )}
+      {data.kind === "op" && <Settings nodeId={id} data={data} />}
+      {data.kind === "file" && <FilePicker nodeId={id} data={data} />}
+      <Ports ports={outputs} side="output" />
     </div>
   );
 };
 
-CustomNode.displayName = "CustomNode";
-
-export const MemoizedCustomNode = React.memo(CustomNode, propsAreEqual);
+export const MemoizedCustomNode = React.memo(CustomNode);

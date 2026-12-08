@@ -1,7 +1,6 @@
 import type React from "react";
 import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { type Operation, OperationTags } from "@/operations/types";
 import { ChevronRight, ChevronDown, Search } from "lucide-react";
 import Fuse from "fuse.js";
 import {
@@ -11,13 +10,68 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-interface SidebarProps {
-  operations: Operation[];
-  onOperationSelect: (operation: Operation) => void;
+export interface SidebarItem {
+  id: string;
+  name: string;
+  description: string;
+  link?: string;
+  tags: string[];
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ operations, onOperationSelect }) => {
-  const [expandedTags, setExpandedTags] = useState<OperationTags[]>([]);
+interface SidebarProps {
+  operations: SidebarItem[];
+  onOperationSelect: (operation: SidebarItem) => void;
+  /** On narrow screens the sidebar is a drawer; this says whether it is showing. */
+  open: boolean;
+}
+
+const ALL = "All";
+
+function OperationButton({
+  operation,
+  onSelect,
+}: {
+  operation: SidebarItem;
+  onSelect: (operation: SidebarItem) => void;
+}) {
+  return (
+    <TooltipProvider>
+      <Tooltip delayDuration={200}>
+        <TooltipTrigger asChild>
+          <Button
+            className="w-full justify-start text-sm"
+            variant="ghost"
+            onClick={() => onSelect(operation)}
+            aria-label={`Add ${operation.name} operation`}
+          >
+            {operation.name}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent
+          className="max-w-sm rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-50 shadow-lg"
+          sideOffset={5}
+          side="right"
+        >
+          <p className="mb-2 text-sm">{operation.description}</p>
+          {operation.link && (
+            <a
+              href={operation.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm text-blue-400 underline hover:text-blue-300"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Learn more
+            </a>
+          )}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+const Sidebar: React.FC<SidebarProps> = ({ operations, onOperationSelect, open }) => {
+  const [expandedTags, setExpandedTags] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
 
   const fuse = useMemo(
@@ -37,25 +91,34 @@ const Sidebar: React.FC<SidebarProps> = ({ operations, onOperationSelect }) => {
       .map((result) => result.item);
   }, [searchQuery, fuse]);
 
-  const toggleTag = (tag: OperationTags) => {
+  const toggleTag = (tag: string) => {
     setExpandedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
   };
 
   const groupedOperations = useMemo(() => {
-    return Object.values(OperationTags).reduce((acc, tag) => {
-      const filteredOps = operations.filter((op) => op.tags.includes(tag));
-      if (filteredOps.length > 0) {
-        acc[tag] = filteredOps;
+    const groups: Record<string, SidebarItem[]> = { [ALL]: operations };
+    for (const operation of operations) {
+      for (const tag of operation.tags) {
+        (groups[tag] ??= []).push(operation);
       }
-      return acc;
-    }, {} as Record<OperationTags, Operation[]>);
+    }
+    return groups;
   }, [operations]);
 
   return (
-    <div className="w-64 bg-white shadow-md p-4 h-screen overflow-y-auto">
-      <h2 className="text-xl font-bold mb-4">Operations</h2>
+    <nav
+      id="operations"
+      className={`h-full w-60 shrink-0 overflow-y-auto border-r bg-white p-4 ${
+        open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:shadow-xl" : "max-md:hidden"
+      }`}
+      aria-label="Operations"
+    >
+      <h1 className="text-lg font-bold">Cyber Nohut</h1>
+      <h2 className="mb-3 mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        Operations
+      </h2>
 
       <div className="relative mb-4">
         <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-600" />
@@ -76,40 +139,7 @@ const Sidebar: React.FC<SidebarProps> = ({ operations, onOperationSelect }) => {
           </h3>
           <div className="space-y-1">
             {searchResults.map((op) => (
-              <TooltipProvider key={op.id}>
-                <Tooltip delayDuration={200}>
-                  <TooltipTrigger asChild>
-                    <Button
-                      className="w-full justify-start text-sm"
-                      variant="ghost"
-                      onClick={() => onOperationSelect(op)}
-                      aria-label={`Add ${op.name} operation`}
-                    >
-                      {op.name}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    className="bg-zinc-900 text-zinc-50 px-3 py-2 rounded-md shadow-lg border border-zinc-800 max-w-sm"
-                    sideOffset={5}
-                    side="right"
-                  >
-                    <p className="text-sm mb-2">
-                      {op.description || "No description available"}
-                    </p>
-                    {op.link && (
-                      <a
-                        href={op.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-blue-400 hover:text-blue-300 underline"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        Learn more
-                      </a>
-                    )}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+              <OperationButton key={op.id} operation={op} onSelect={onOperationSelect} />
             ))}
           </div>
         </div>
@@ -120,58 +150,28 @@ const Sidebar: React.FC<SidebarProps> = ({ operations, onOperationSelect }) => {
           <Button
             variant="ghost"
             className="w-full justify-between font-semibold"
-            onClick={() => toggleTag(tag as OperationTags)}
+            aria-expanded={expandedTags.includes(tag)}
+            onClick={() => toggleTag(tag)}
           >
-            {tag}
-            {expandedTags.includes(tag as OperationTags) ? (
+            <span>
+              {tag} <span className="font-normal text-muted-foreground">{ops.length}</span>
+            </span>
+            {expandedTags.includes(tag) ? (
               <ChevronDown className="h-4 w-4" />
             ) : (
               <ChevronRight className="h-4 w-4" />
             )}
           </Button>
-          {expandedTags.includes(tag as OperationTags) && (
-            <div className="ml-4 mt-2 space-y-2">
+          {expandedTags.includes(tag) && (
+            <div className="ml-3 mt-1 space-y-0.5">
               {ops.map((op) => (
-                <TooltipProvider key={op.id}>
-                  <Tooltip delayDuration={200}>
-                    <TooltipTrigger asChild>
-                      <Button
-                        className="w-full justify-start text-sm"
-                        variant="ghost"
-                        onClick={() => onOperationSelect(op)}
-                        aria-label={`Add ${op.name} operation`}
-                      >
-                        {op.name}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent
-                      className="bg-zinc-900 text-zinc-50 px-3 py-2 rounded-md shadow-lg border border-zinc-800 max-w-sm"
-                      sideOffset={5}
-                      side="right"
-                    >
-                      <p className="text-sm mb-2">
-                        {op.description || "No description available"}
-                      </p>
-                      {op.link && (
-                        <a
-                          href={op.link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-sm text-blue-400 hover:text-blue-300 underline"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          Learn more
-                        </a>
-                      )}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                <OperationButton key={op.id} operation={op} onSelect={onOperationSelect} />
               ))}
             </div>
           )}
         </div>
       ))}
-    </div>
+    </nav>
   );
 };
 

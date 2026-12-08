@@ -1,155 +1,115 @@
-import React, { useMemo } from "react";
+import React from "react";
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { Node } from "@xyflow/react";
-import { Operation, OperationTags } from "@/operations/types";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import type { AutoMode } from "@/graph/useAutoMode";
+import { AutoButton, AutoProposals } from "./AutoPanel";
 
 interface InputOutputProps {
   input: string;
-  output: string;
-  onInputChange: (value: string, nodeId: string) => void;
-  calculate: () => void;
-  autoCalculate: boolean;
-  onAutoCalculateChange: (checked: boolean) => void;
-  selectedNodeId?: string;
-  selectedNodeTitle?: string;
-  nodes: Node[];
+  onInputChange: (value: string) => void;
+  inputs: { id: string; label: string }[];
   selectedInputId?: string;
   onInputTabSelect: (nodeId: string) => void;
-  isCalculating?: boolean;
+  output: string;
+  /** How the last run went, e.g. its duration. */
+  status: string;
+  /** Name of the step whose output is shown, if one is selected. */
+  selectedNodeTitle?: string;
+  /** Saves the selected output; absent when there is nothing to save. */
+  onDownload?: () => void;
+  auto?: AutoMode;
 }
 
 const InputOutput = React.memo<InputOutputProps>(
   ({
     input,
-    output,
     onInputChange,
-    calculate,
-    autoCalculate,
-    onAutoCalculateChange,
-    selectedNodeId,
-    selectedNodeTitle,
-    nodes,
+    inputs,
     selectedInputId,
     onInputTabSelect,
-    isCalculating = false,
-  }) => {
-    const inputNodes = useMemo(
-      () =>
-        nodes.filter((node) =>
-          (node.data as Operation).tags.includes(OperationTags.IO)
-        ),
-      [nodes]
-    );
-
-    return (
-      <div className="flex flex-col h-full">
-        <div className="h-1/2 p-4">
-          <h3 className="text-lg font-semibold mb-2">Input</h3>
-          {inputNodes.length > 0 && (
-            <div className="flex gap-2 mb-2">
-              {inputNodes.map((node) => (
+    output,
+    status,
+    selectedNodeTitle,
+    onDownload,
+    auto,
+  }) => (
+    <div className="flex h-full min-h-0 flex-col">
+      <section className="flex min-h-0 flex-1 flex-col p-4" aria-labelledby="input-heading">
+        <div className="mb-2 flex items-center gap-3">
+          <h2 id="input-heading" className="text-sm font-semibold">
+            Input
+          </h2>
+          {inputs.length > 1 && (
+            <div className="flex gap-1" role="tablist" aria-label="Inputs">
+              {inputs.map((node) => (
                 <button
                   key={node.id}
+                  role="tab"
+                  aria-selected={selectedInputId === node.id}
                   onClick={() => onInputTabSelect(node.id)}
-                  className={`px-3 py-1 rounded ${
+                  className={`rounded px-2 py-0.5 text-xs ${
                     selectedInputId === node.id
-                      ? "bg-blue-500 text-white"
-                      : "bg-gray-100 hover:bg-gray-200"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary hover:bg-accent"
                   }`}
                 >
-                  {(node.data as Operation).name}
+                  {node.label}
                 </button>
               ))}
             </div>
           )}
-          <Textarea
-            value={input}
-            onChange={(e) =>
-              onInputChange(e.target.value, selectedInputId || "input-node")
-            }
-            className="w-full h-[calc(100%-4rem)]"
-            placeholder="Enter your input here..."
-            aria-label="Input text"
-          />
         </div>
-        <div className="h-1/2 p-4 bg-gray-50">
-          <h3 className="text-lg font-semibold mb-2 flex items-center gap-4">
-            Output{" "}
-            {isCalculating && (
-              <span className="text-sm text-blue-600">⏳ Calculating...</span>
-            )}
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <TooltipProvider>
-                  <Tooltip delayDuration={100}>
-                    <TooltipTrigger asChild>
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          id="auto-calculate"
-                          checked={autoCalculate}
-                          onCheckedChange={onAutoCalculateChange}
-                        />
-                        <Label
-                          htmlFor="auto-calculate"
-                          className="text-sm font-normal"
-                        >
-                          Auto-calculate
-                        </Label>
-                      </div>
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-zinc-900 text-zinc-50 px-3 py-2 rounded-md shadow-lg border border-zinc-800 max-w-sm">
-                      Automatically calculates the output whenever the input
-                      changes. It should be disabled if the calculation is too
-                      slow or heavy for the system.
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </div>
-              {!autoCalculate && (
-                <TooltipProvider>
-                  <Tooltip delayDuration={100}>
-                    <TooltipTrigger asChild>
-                      <button
-                        onClick={calculate}
-                        className="px-4 py-1 bg-blue-500 text-white rounded-full hover:bg-blue-600 transition-colors"
-                      >
-                        Calculate
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-zinc-900 text-zinc-50 px-3 py-2 rounded-md shadow-lg border border-zinc-800 max-w-sm">
-                      Click to manually calculate the output based on the
-                      current input. Unnecessary if auto-calculate is enabled.
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              )}
-            </div>
-          </h3>
-          {selectedNodeId && (
-            <div className="text-sm text-gray-700 mb-2">
-              {selectedNodeTitle} ({selectedNodeId}):
-            </div>
+        <Textarea
+          value={input}
+          onChange={(e) => onInputChange(e.target.value)}
+          disabled={!selectedInputId}
+          className="min-h-0 flex-1 resize-none font-mono text-sm"
+          placeholder={
+            selectedInputId ? "Type or paste the text to transform" : "Add an Input from the I/O group"
+          }
+          aria-label="Input text"
+          spellCheck={false}
+        />
+      </section>
+
+      <section
+        className="flex min-h-0 flex-1 flex-col border-t bg-gray-50 p-4"
+        aria-labelledby="output-heading"
+      >
+        <div className="mb-2 flex items-baseline gap-2">
+          <h2 id="output-heading" className="text-sm font-semibold">
+            Output
+          </h2>
+          {selectedNodeTitle && (
+            <span className="truncate text-sm text-muted-foreground">of {selectedNodeTitle}</span>
           )}
-          <Textarea
-            value={output}
-            readOnly
-            className="w-full h-[calc(100%-4rem)] bg-white"
-            placeholder="Output will appear here..."
-            aria-label="Output text"
-            aria-live="polite"
-          />
+          <span className="ml-auto shrink-0 text-xs text-muted-foreground" aria-live="polite">
+            {status}
+          </span>
         </div>
-      </div>
-    );
-  }
+        <div className="mb-2 flex flex-wrap gap-2">
+          {auto && <AutoButton auto={auto} />}
+          <Button variant="outline" size="sm" onClick={onDownload} disabled={!onDownload}>
+            <Download />
+            Download
+          </Button>
+        </div>
+        {auto && <AutoProposals auto={auto} />}
+        <Textarea
+          value={output}
+          readOnly
+          className="min-h-0 flex-1 resize-none bg-white font-mono text-sm"
+          placeholder={
+            selectedNodeTitle
+              ? "This step has no output yet"
+              : "Pick an operation on the left; the output of the selected step appears here"
+          }
+          aria-label="Output text"
+        />
+      </section>
+    </div>
+  )
 );
 
 InputOutput.displayName = "InputOutput";
